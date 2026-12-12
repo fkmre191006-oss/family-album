@@ -130,3 +130,19 @@ exit 0
     assert server.start_tailscale(8765, public=True) == 'https://family-pc.tail1234.ts.net'
     assert log.read_text().split('\n')[:6] == ['status --json', 'serve reset', 'serve --bg 8765',
                                                'status --json', 'serve reset', 'funnel --bg 8765']
+
+
+def test_relay_passes_the_phone_address(client):
+    """Through our workers.dev relay all phones arrive from Cloudflare; the relay key unlocks the real address."""
+    from album import server
+    key = server.config()['relay_key']
+    via = lambda ip, k=key: {'x-album-relay': k, 'x-album-ip': ip, 'cf-connecting-ip': '172.70.1.1'}
+    for _ in range(10):
+        client.get('/login?code=000000', headers=via('198.51.100.20'), follow_redirects=False)
+    assert client.get('/login?code=000000', headers=via('198.51.100.20'), follow_redirects=False).status_code == 429
+    assert client.get('/login?code=424242', headers=via('198.51.100.21'), follow_redirects=False).status_code == 303
+    # with a wrong relay key the claimed address is ignored and Cloudflare's own address is counted instead
+    assert client.get('/login?code=000000', headers=via('198.51.100.22', 'x' * 43), follow_redirects=False).status_code == 303
+    assert server.normalize_relay('album.example.workers.dev/') == 'https://album.example.workers.dev'
+    with pytest.raises(ValueError):
+        server.normalize_relay('not a url')

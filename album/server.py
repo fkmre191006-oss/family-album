@@ -41,6 +41,9 @@ def config():
     if not c.get('access_code'):
         c['access_code'] = f'{secrets.randbelow(10 ** 6):06d}'
         changed = True
+    if not c.get('relay_key'):
+        c['relay_key'] = secrets.token_urlsafe(32)  # proves to the workers.dev relay that this is the family's computer
+        changed = True
     if not c.get('albums_place'):
         c['albums_place'] = os.path.join(os.path.expanduser('~'), 'Pictures')
         changed = True
@@ -360,7 +363,7 @@ def create_app():
 
     app = FastAPI(title='Family Album', docs_url=None, redoc_url=None)
 
-    FORWARDED = ('cf-connecting-ip', 'x-forwarded-for', 'x-forwarded-host', 'forwarded', 'tailscale-funnel-request', 'tailscale-user-login')
+    FORWARDED = ('x-album-relay', 'cf-connecting-ip', 'x-forwarded-for', 'x-forwarded-host', 'forwarded', 'tailscale-funnel-request', 'tailscale-user-login')
 
     def is_local(req):
         # Cloudflare and Tailscale both reach this server from this machine too, so loopback alone proves nothing:
@@ -370,6 +373,9 @@ def create_app():
                 and not any(h in req.headers for h in FORWARDED))
 
     def client_ip(req):
+        relay = req.headers.get('x-album-relay')
+        if relay and secrets.compare_digest(relay, config()['relay_key']) and req.headers.get('x-album-ip'):
+            return req.headers['x-album-ip']  # through our own relay, which passes on the phone's address
         if req.headers.get('cf-connecting-ip'):
             return req.headers['cf-connecting-ip']
         xff = [x.strip() for x in req.headers.get('x-forwarded-for', '').split(',') if x.strip()]
@@ -702,6 +708,36 @@ def start_tailscale(port, public=False):
     return url
 
 
+def normalize_relay(url):
+    url = url.strip().rstrip('/')
+    if not url.startswith('https://'):
+        url = 'https://' + url.removeprefix('http://')
+    if not re.match(r'^https://[a-z0-9.-]+\.[a-z]{2,}$', url):
+        raise ValueError(f'not a web address: {url}')
+    return url
+
+
+def register_relay(relay, tunnel_url, key):
+    """Tells the fixed workers.dev relay where this computer is now. Returns an error message, or None."""
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(relay + '/__relay/register', method='POST',
+                                 data=json.dumps({'url': tunnel_url, 'key': key}).encode(),
+                                 headers={'content-type': 'application/json', 'user-agent': 'family-album'})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return None if json.load(r).get('ok') else 'unexpected answer'
+        except urllib.error.HTTPError as e:
+            if e.code == 403:
+                return 'the relay belongs to another computer (its D1 table "relay" must be cleared to move it)'
+            err = f'HTTP {e.code}'
+        except (OSError, ValueError) as e:
+            err = str(e)
+        time.sleep(2 + attempt * 3)
+    return err
+
+
 def start_tunnel(port, tries=2):
     """Starts a Cloudflare quick tunnel to this server; returns its https URL, or None."""
     import queue
@@ -733,12 +769,20 @@ def main(a):
     import uvicorn
     c = config()
     url = None
-    if a.tailscale or (a.phone and tailscale_exe()):
+    relay = c.get('relay')
+    if a.tailscale or (a.phone and not relay and tailscale_exe()):
         url = start_tailscale(a.port, public=a.public)
         if not url and a.phone:
             print('  Using a temporary Cloudflare link for now.')
     if not url and (a.tunnel or a.phone):
         url = start_tunnel(a.port)
+        if url and relay:
+            problem = register_relay(relay, url, c['relay_key'])
+            if problem:
+                print(f'  The fixed address {relay} could not be updated: {problem}')
+                print('  For now use the temporary link below.')
+            else:
+                url = relay
     c['public_url'] = url
     save_json(CONFIG, c)
     print(f'\n  Family Album · on this computer: http://localhost:{a.port}')

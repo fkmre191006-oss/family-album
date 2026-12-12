@@ -7,6 +7,7 @@
     python -m album zooma --work W --product P     page images for Zooma's editor
     python -m album google-login                   sign in to Google Photos (once)
     python -m album select --work W                Claude chooses the photos (API key)
+    python -m album relay album.<sub>.workers.dev   the fixed phone address (once)
     python -m album serve [--phone|--tailscale [--public]|--tunnel]   the app, also from the phone
     python -m album <engine step> ...              any engine script: brief, scan, group, sheets, sample,
                                                    layout, render, check, deliver, maps, clips, looks, doctor
@@ -62,6 +63,9 @@ def main(argv=None):
     v.add_argument('--public', action='store_true', help='with --tailscale: open it to any phone (Funnel), protected by the access code')
     v.add_argument('--phone', action='store_true', help='Tailscale if it is installed and signed in, else a Cloudflare quick tunnel')
 
+    r = sub.add_parser('relay', help='set the fixed address of the workers.dev relay (once)')
+    r.add_argument('url', help='e.g. album.<your-subdomain>.workers.dev')
+
     sub.add_parser('zooma-products', help='list Zooma sizes and covers')
 
     z = sub.add_parser('zooma', help='export page images for Zooma')
@@ -92,6 +96,14 @@ def main(argv=None):
     if a.cmd == 'serve':
         from . import server
         return server.main(a)
+    if a.cmd == 'relay':
+        from . import server
+        from .util import save_json
+        c = server.config()
+        c['relay'] = server.normalize_relay(a.url)
+        save_json(server.CONFIG, c)
+        print(f'Fixed address saved: {c["relay"]}. start.bat will use it from now on.')
+        return
     if a.cmd == 'zooma-products':
         from .zooma import COVERS, PRODUCTS, RECOMMENDED
         for k, (name, w, h, covers) in PRODUCTS.items():
