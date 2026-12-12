@@ -1,0 +1,7 @@
+{
+  "name": "family-album",
+  "description": "Turns a trip's photos (Google Photos, phone, camera) into a print-ready album for Zooma, with the route rebuilt from the Google Maps Timeline. Built on Rega by Tamir Gur (MIT).",
+  "version": "0.1.0",
+  "license": "MIT",
+  "keywords": ["album", "hebrew", "google photos", "timeline", "zooma", "photo book"]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "family-album",
+  "description": "Family Album: trip photos from Google Photos to a printed Zooma album",
+  "owner": {"name": "family"},
+  "plugins": [
+    {"name": "family-album", "source": "./", "description": "Google Photos + Maps Timeline + Rega engine + Zooma export"}
+  ]
+}

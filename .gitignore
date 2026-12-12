@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# never commit logins or family photos
+client_secret*.json
+token.json
+.env
+*.jpg
+*.jpeg
+*.heic
+*.mp4
+*.mov
+!engine/rega/assets/**
+scan.json
+thumbs/

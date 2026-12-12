@@ -1,0 +1,5 @@
+-r engine/rega/requirements.txt
+requests>=2.31
+google-auth>=2.30
+google-auth-oauthlib>=1.2
+pytest>=8
