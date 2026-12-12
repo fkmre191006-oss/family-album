@@ -22,12 +22,14 @@ from .util import load_json, save_json
 
 API = 'https://photospicker.googleapis.com/v1'
 SCOPES = ['https://www.googleapis.com/auth/photospicker.mediaitems.readonly']
-CONFIG_DIR = os.path.join(os.path.expanduser('~'), '.family-album')
+CONFIG_DIR = os.environ.get('FAMILY_ALBUM_HOME') or os.path.join(os.path.expanduser('~'), '.family-album')
 
 
 # ---------------------------------------------------------------- login
-def authorized_session(config_dir=CONFIG_DIR):
-    """A requests session signed in to the user's Google account (a browser opens the first time)."""
+def authorized_session(config_dir=CONFIG_DIR, interactive=True):
+    """A requests session signed in to the user's Google account (a browser opens the first time).
+
+    interactive=False (the server): never open a browser; fail if the saved login cannot be refreshed."""
     from google.auth.transport.requests import AuthorizedSession, Request
     from google.oauth2.credentials import Credentials
     secret = os.path.join(config_dir, 'client_secret.json')
@@ -40,6 +42,8 @@ def authorized_session(config_dir=CONFIG_DIR):
             creds.refresh(Request())
         except Exception:
             creds = None
+    if (not creds or not creds.valid) and not interactive:
+        raise PermissionError('צריך להתחבר לגוגל מחדש במחשב: py run.py google-login')
     if not creds or not creds.valid:
         from google_auth_oauthlib.flow import InstalledAppFlow
         creds = InstalledAppFlow.from_client_secrets_file(secret, SCOPES).run_local_server(port=0, open_browser=True)

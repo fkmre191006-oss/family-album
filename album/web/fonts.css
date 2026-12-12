@@ -1,0 +1,4 @@
+/* Fonts bundled with the engine (SIL Open Font License, engine/rega/assets/LICENSES.md): no outside requests. */
+@font-face{font-family:Heebo;src:url(/fonts/Heebo-Regular.ttf) format("truetype");font-weight:400 600;font-display:swap}
+@font-face{font-family:Heebo;src:url(/fonts/Heebo-ExtraBold.ttf) format("truetype");font-weight:700 900;font-display:swap}
+@font-face{font-family:"Frank Ruhl Libre";src:url(/fonts/FrankRuhlLibre-Medium.ttf) format("truetype");font-weight:400 900;font-display:swap}

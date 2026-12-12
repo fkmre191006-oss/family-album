@@ -1,0 +1,3 @@
+{"name":"אלבום משפחתי","short_name":"אלבום","start_url":"/","display":"standalone","dir":"rtl","lang":"he",
+ "background_color":"#f4eee3","theme_color":"#f4eee3",
+ "icons":[{"src":"/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

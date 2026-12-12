@@ -5,6 +5,9 @@
     python -m album geotag --work W --timeline F   places from the Google Maps Timeline
     python -m album zooma-products                 Zooma sizes, covers and page ranges
     python -m album zooma --work W --product P     page images for Zooma's editor
+    python -m album google-login                   sign in to Google Photos (once)
+    python -m album select --work W                Claude chooses the photos (API key)
+    python -m album serve [--tunnel]               the app, also from the phone
     python -m album <engine step> ...              any engine script: brief, scan, group, sheets, sample,
                                                    layout, render, check, deliver, maps, clips, looks, doctor
 """
@@ -46,6 +49,16 @@ def main(argv=None):
     t.add_argument('--max-gap', type=float, default=30, help='minutes: how far from a recorded point a guess may be')
     t.add_argument('--overwrite', action='store_true', help='also replace places found by an earlier geotag')
 
+    sub.add_parser('google-login', help='sign in to Google Photos once, on this computer')
+
+    s = sub.add_parser('select', help='Claude chooses the photos (needs an Anthropic API key)')
+    s.add_argument('--work', required=True)
+
+    v = sub.add_parser('serve', help='the app for the phone and the computer')
+    v.add_argument('--port', type=int, default=8765)
+    v.add_argument('--host', default='127.0.0.1')
+    v.add_argument('--tunnel', action='store_true', help='reach it from the phone through a Cloudflare quick tunnel')
+
     sub.add_parser('zooma-products', help='list Zooma sizes and covers')
 
     z = sub.add_parser('zooma', help='export page images for Zooma')
@@ -65,6 +78,17 @@ def main(argv=None):
     if a.cmd == 'geotag':
         from . import geotag
         return geotag.main(a)
+    if a.cmd == 'google-login':
+        from . import gphotos
+        gphotos.authorized_session()
+        print('Signed in to Google Photos. The login is kept in ' + gphotos.CONFIG_DIR)
+        return 0
+    if a.cmd == 'select':
+        from . import ai_select
+        return ai_select.main(a)
+    if a.cmd == 'serve':
+        from . import server
+        return server.main(a)
     if a.cmd == 'zooma-products':
         from .zooma import COVERS, PRODUCTS, RECOMMENDED
         for k, (name, w, h, covers) in PRODUCTS.items():

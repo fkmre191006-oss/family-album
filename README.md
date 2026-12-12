@@ -13,14 +13,14 @@
 המנוע הוא [Rega](https://github.com/tamirgur/rega-album-maker) של תמיר גור (MIT), כמו שהוא, בתיקייה `engine/rega`.
 ראו `NOTICE.md`.
 
+## בטלפון 📱
+לחיצה כפולה על `start.bat`, וסורקים את ה־QR מהטלפון. הכול מוסבר ב־**`docs/mobile.md`**.
+ארבעה שלבים: תמונות, סיפור (מפה וכרטיס לכל יום), עיצוב, ואלבום עם הורדת ZIP לזומה.
+
 ## התקנה ב־Windows (פעם אחת)
 1. **Python:** מתקינים מ־https://www.python.org/downloads/ ומסמנים ✔ "Add python.exe to PATH".
 2. **הקוד:** מורידים את ה־repository (Code > Download ZIP) ומחלצים, למשל ל־`C:\family-album`.
-3. **החבילות:** פותחים PowerShell בתיקייה ומריצים:
-   ```
-   py -m pip install -r requirements.txt
-   py run.py doctor
-   ```
+3. **החבילות:** לחיצה כפולה על `install.bat`. או ב־PowerShell: `py -m pip install -r requirements.txt`
 4. **Google Photos:** לפי `docs/google-setup.md`.
 5. **ב־Claude (אפליקציית הדסקטופ, Cowork):** Customize > Plugins > Add marketplace > מוסיפים את התיקייה או את
    ה־repository > מתקינים **family-album**.
@@ -43,6 +43,8 @@ py run.py zooma --work "<work>" --product deluxe-30 --cover hard
 
 ## מפת הדרכים
 - [x] מנוע: ייבוא מ־Google Photos, ציר זמן, יצוא ל־Zooma, Skill ל־Claude
-- [ ] אפליקציה לנייד: אתר שרץ על המחשב בבית ונפתח מהטלפון דרך חיבור מאובטח
+- [x] אפליקציה לנייד: אתר בעברית שרץ על המחשב בבית ונפתח מהטלפון (Cloudflare Tunnel וקוד גישה)
+- [x] Claude בוחר תמונות וכותב כותרות דרך ה־API
+- [ ] כתובת קבועה לטלפון (Cloudflare עם חשבון)
 - [ ] כיול מול העורך של Zooma, אחרי עמוד בדיקה אחד
 - [ ] קליפים לסרטונים עם QR
