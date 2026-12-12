@@ -86,3 +86,47 @@ def test_album_flow(client):
         assert r.status_code == 404 or '<!DOCTYPE html>' in r.text, bad  # never a work file or source code
         assert '"folders"' not in r.text and 'import' not in r.text
     assert client.get(f'/api/albums/{name}/zooma.zip').status_code == 404
+
+
+def test_proxied_requests_are_never_local(client):
+    """Tailscale and cloudflared connect from this very machine: only a plain localhost request skips the code."""
+    from fastapi.testclient import TestClient
+    from album import server
+    local = TestClient(server.create_app(), base_url='http://localhost:8765', client=('127.0.0.1', 50000))
+    assert local.get('/api/albums').status_code == 200
+    assert local.get('/api/connect').json()['code'] == '424242'
+    for headers in ({'x-forwarded-for': '100.64.0.5'}, {'host': 'pc.tail1234.ts.net'},
+                    {'tailscale-funnel-request': '?1'}, {'tailscale-user-login': 'a@b.c'}, {'cf-connecting-ip': '1.2.3.4'}):
+        assert local.get('/api/albums', headers=headers).status_code == 401, headers
+        assert local.get('/api/connect', headers=headers).status_code == 401
+
+
+def test_many_guessers_lock_remote_logins(client):
+    codes = [client.get('/login?code=000000', headers={'x-forwarded-for': f'203.0.113.{i}'},
+                        follow_redirects=False).status_code for i in range(31)]
+    assert codes[:30] == [303] * 30 and codes[30] == 429
+    # a spoofed first X-Forwarded-For entry does not dodge the per-address limit: the proxy's last entry counts
+    spoof = [client.get('/login?code=000000', headers={'x-forwarded-for': f'10.0.0.{i}, 198.51.100.1'},
+                        follow_redirects=False).status_code for i in range(2)]
+    assert spoof == [429, 429]
+
+
+def test_tailscale_address(tmp_path, monkeypatch):
+    from album import server
+    assert server.tailscale_url({'BackendState': 'Running', 'Self': {'DNSName': 'family-pc.tail1234.ts.net.'}}) \
+        == 'https://family-pc.tail1234.ts.net'
+    assert server.tailscale_url({'BackendState': 'NeedsLogin', 'Self': {'DNSName': 'x.tail1.ts.net.'}}) is None
+    assert server.tailscale_url({}) is None
+    log = tmp_path / 'calls.txt'
+    fake = tmp_path / 'tailscale'
+    fake.write_text(f'''#!/bin/sh
+echo "$@" >> {log}
+[ "$1" = status ] && echo '{{"BackendState":"Running","Self":{{"DNSName":"family-pc.tail1234.ts.net."}}}}'
+exit 0
+''')
+    fake.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{tmp_path}:{os.environ["PATH"]}')
+    assert server.start_tailscale(8765) == 'https://family-pc.tail1234.ts.net'
+    assert server.start_tailscale(8765, public=True) == 'https://family-pc.tail1234.ts.net'
+    assert log.read_text().split('\n')[:6] == ['status --json', 'serve reset', 'serve --bg 8765',
+                                               'status --json', 'serve reset', 'funnel --bg 8765']

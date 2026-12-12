@@ -7,7 +7,7 @@
     python -m album zooma --work W --product P     page images for Zooma's editor
     python -m album google-login                   sign in to Google Photos (once)
     python -m album select --work W                Claude chooses the photos (API key)
-    python -m album serve [--tunnel]               the app, also from the phone
+    python -m album serve [--phone|--tailscale [--public]|--tunnel]   the app, also from the phone
     python -m album <engine step> ...              any engine script: brief, scan, group, sheets, sample,
                                                    layout, render, check, deliver, maps, clips, looks, doctor
 """
@@ -57,7 +57,10 @@ def main(argv=None):
     v = sub.add_parser('serve', help='the app for the phone and the computer')
     v.add_argument('--port', type=int, default=8765)
     v.add_argument('--host', default='127.0.0.1')
-    v.add_argument('--tunnel', action='store_true', help='reach it from the phone through a Cloudflare quick tunnel')
+    v.add_argument('--tunnel', action='store_true', help='reach it from the phone through a Cloudflare quick tunnel (new link each time)')
+    v.add_argument('--tailscale', action='store_true', help='reach it from the phone at a fixed Tailscale address')
+    v.add_argument('--public', action='store_true', help='with --tailscale: open it to any phone (Funnel), protected by the access code')
+    v.add_argument('--phone', action='store_true', help='Tailscale if it is installed and signed in, else a Cloudflare quick tunnel')
 
     sub.add_parser('zooma-products', help='list Zooma sizes and covers')
 

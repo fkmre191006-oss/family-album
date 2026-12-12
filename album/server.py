@@ -1,10 +1,10 @@
 """The family's album app: a small web server on the home computer, opened from the phone.
 
-    py run.py serve [--tunnel] [--port 8765]
+    py run.py serve [--phone | --tailscale [--public] | --tunnel] [--port 8765]
 
-The photos and the work stay on this computer. From the phone it is reached through a Cloudflare quick tunnel
-(--tunnel, free, no account) and protected by an access code; on the computer itself, http://localhost:8765 opens
-without one.
+The photos and the work stay on this computer. From the phone it is reached at a fixed Tailscale address
+(--tailscale: only your own devices; with --public, any phone) or through a Cloudflare quick tunnel (--tunnel, a new
+link each time), and protected by an access code; on the computer itself, http://localhost:8765 opens without one.
 """
 import glob
 import json
@@ -360,9 +360,20 @@ def create_app():
 
     app = FastAPI(title='Family Album', docs_url=None, redoc_url=None)
 
+    FORWARDED = ('cf-connecting-ip', 'x-forwarded-for', 'x-forwarded-host', 'forwarded', 'tailscale-funnel-request', 'tailscale-user-login')
+
     def is_local(req):
-        # requests through the tunnel come from cloudflared on this machine too, but carry Cloudflare's headers
-        return req.client and req.client.host in ('127.0.0.1', '::1') and 'cf-connecting-ip' not in req.headers
+        # Cloudflare and Tailscale both reach this server from this machine too, so loopback alone proves nothing:
+        # a request is local only if it names localhost itself and no proxy forwarded it
+        host = req.headers.get('host', '').rsplit(':', 1)[0].strip('[]').lower()
+        return (bool(req.client) and req.client.host in ('127.0.0.1', '::1') and host in ('localhost', '127.0.0.1', '::1')
+                and not any(h in req.headers for h in FORWARDED))
+
+    def client_ip(req):
+        if req.headers.get('cf-connecting-ip'):
+            return req.headers['cf-connecting-ip']
+        xff = [x.strip() for x in req.headers.get('x-forwarded-for', '').split(',') if x.strip()]
+        return xff[-1] if xff else (req.client.host if req.client else '?')  # the proxy appends the real address last
 
     @app.middleware('http')
     async def guard(req: Request, call_next):
@@ -376,17 +387,21 @@ def create_app():
         return FileResponse(os.path.join(WEB, 'login.html'), headers={'Cache-Control': 'no-store'})
 
     fails = {}  # ip -> [count, first failure time]: 10 wrong codes lock that address for 15 minutes
+    total = [0, time.time()]  # 30 wrong codes from anywhere in an hour lock remote logins for the rest of that hour
 
     @app.get('/login')
     def login(req: Request, code: str = ''):
-        ip = req.headers.get('cf-connecting-ip') or (req.client.host if req.client else '?')
+        ip = client_ip(req)
         n, t0 = fails.get(ip, [0, time.time()])
         if time.time() - t0 > 900:
             n, t0 = 0, time.time()
-        if n >= 10:
-            return JSONResponse({'error': 'יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.'}, status_code=429)
+        if time.time() - total[1] > 3600:
+            total[:] = [0, time.time()]
+        if n >= 10 or (total[0] >= 30 and not is_local(req)):
+            return JSONResponse({'error': 'יותר מדי ניסיונות. נסו שוב מאוחר יותר.'}, status_code=429)
         if not secrets.compare_digest(code.strip(), config()['access_code']):
             fails[ip] = [n + 1, t0]
+            total[0] += 1
             return RedirectResponse('/?bad=1', status_code=303)
         fails.pop(ip, None)
         r = RedirectResponse('/', status_code=303, headers={'Cache-Control': 'no-store'})
@@ -641,6 +656,52 @@ def create_app():
 
 
 # ---------------------------------------------------------------- serving
+def tailscale_exe():
+    exe = shutil.which('tailscale')
+    if not exe and os.name == 'nt':
+        guess = os.path.join(os.environ.get('ProgramFiles', r'C:\Program Files'), 'Tailscale', 'tailscale.exe')
+        exe = guess if os.path.isfile(guess) else None
+    return exe
+
+
+def tailscale_url(status):
+    """The fixed https address of this computer, from `tailscale status --json`, or None while logged out."""
+    if (status or {}).get('BackendState') != 'Running':
+        return None
+    name = ((status.get('Self') or {}).get('DNSName') or '').rstrip('.')
+    return f'https://{name}' if name.endswith('.ts.net') else None
+
+
+def start_tailscale(port, public=False):
+    """Serves this app at https://<computer>.<tailnet>.ts.net, a fixed address; returns it, or None.
+
+    Private (the default): only devices signed in to your Tailscale network can open it.
+    public=True uses Tailscale Funnel instead: any phone can open it, and the access code is what protects it."""
+    exe = tailscale_exe()
+    if not exe:
+        print('Tailscale is not installed: winget install --id Tailscale.Tailscale  (then sign in once)')
+        return None
+    try:
+        st = json.loads(subprocess.run([exe, 'status', '--json'], capture_output=True, text=True, timeout=20).stdout or '{}')
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        st = {}
+    url = tailscale_url(st)
+    if not url:
+        print('Tailscale is not signed in. Open Tailscale from the taskbar, sign in, then run start.bat again.')
+        return None
+    # the first time, Tailscale may print a link to approve HTTPS (or Funnel) for this computer and wait for it:
+    # its output goes straight to this window so that link can be seen and opened
+    subprocess.run([exe, 'serve', 'reset'], capture_output=True, timeout=30)
+    try:
+        r = subprocess.run([exe, 'funnel' if public else 'serve', '--bg', str(port)], timeout=300)
+    except subprocess.TimeoutExpired:
+        r = None
+    if not r or r.returncode != 0:
+        print('  Tailscale could not serve the app. The app still works on this computer.')
+        return None
+    return url
+
+
 def start_tunnel(port, tries=2):
     """Starts a Cloudflare quick tunnel to this server; returns its https URL, or None."""
     import queue
@@ -671,7 +732,13 @@ def start_tunnel(port, tries=2):
 def main(a):
     import uvicorn
     c = config()
-    url = start_tunnel(a.port) if a.tunnel else None
+    url = None
+    if a.tailscale or (a.phone and tailscale_exe()):
+        url = start_tailscale(a.port, public=a.public)
+        if not url and a.phone:
+            print('  Using a temporary Cloudflare link for now.')
+    if not url and (a.tunnel or a.phone):
+        url = start_tunnel(a.port)
     c['public_url'] = url
     save_json(CONFIG, c)
     print(f'\n  Family Album · on this computer: http://localhost:{a.port}')
