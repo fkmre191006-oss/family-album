@@ -768,6 +768,12 @@ def start_tunnel(port, tries=2):
 def main(a):
     import uvicorn
     c = config()
+    import socket
+    with socket.socket() as probe:
+        if probe.connect_ex((a.host, a.port)) == 0:
+            print(f'\n  The app is already running in another window (port {a.port} is taken).')
+            print('  Close the other Family Album window first, or open http://localhost:%d' % a.port)
+            return 1
     url = None
     relay = c.get('relay')
     if a.tailscale or (a.phone and not relay and tailscale_exe()):
