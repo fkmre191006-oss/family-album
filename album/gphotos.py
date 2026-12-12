@@ -125,13 +125,39 @@ def sidecar(created_rfc3339, title):
     return {'title': title, 'photoTakenTime': {'timestamp': str(int(t.timestamp()))}, 'source': 'google-photos-picker'}
 
 
-def download_all(picker, http, sid, dest, log=print):
-    """Download every picked item into `dest`. Already-downloaded items (by Google id) are skipped, so it resumes."""
+def _fetch(http, url, path, tries=4):
+    """One file, with retries: Google answers 429 or 5xx now and then when many arrive at once."""
+    for attempt in range(tries):
+        try:
+            r = http.get(url, stream=True, timeout=(20, 300))
+            if getattr(r, 'status_code', 200) in (429, 500, 502, 503, 504) and attempt + 1 < tries:
+                r.close()
+                time.sleep(2 ** attempt * 2)
+                continue
+            r.raise_for_status()
+            tmp = path + '.part'
+            with open(tmp, 'wb') as f:
+                for chunk in r.iter_content(1 << 20):
+                    f.write(chunk)
+            os.replace(tmp, path)
+            return
+        except (OSError, ValueError) as e:  # requests' errors are OSErrors
+            if attempt + 1 >= tries:
+                raise
+            time.sleep(2 ** attempt * 2)
+
+
+def download_all(picker, http, sid, dest, log=print, progress=None, workers=8):
+    """Download every picked item into `dest`, several at once. Already-downloaded items (by Google id) are
+    skipped, so it resumes. progress(done, total) is called as files arrive."""
+    import concurrent.futures
+    import threading
     os.makedirs(dest, exist_ok=True)
     man_path = os.path.join(dest, '.manifest.json')
     manifest = load_json(man_path) if os.path.isfile(man_path) else {}
     used = {v['file'].lower() for v in manifest.values()}
-    got = skipped = failed = 0
+    skipped = failed = 0
+    todo = []  # names are chosen up front, in order, so that parallel downloads never collide
     for it in picker.items(sid):
         if it['id'] in manifest and os.path.isfile(os.path.join(dest, manifest[it['id']]['file'])):
             skipped += 1
@@ -150,27 +176,38 @@ def download_all(picker, http, sid, dest, log=print):
         while name.lower() in used:  # two phones can both have IMG_0001.JPG
             n += 1
             name = f'{stem}_{n}{ext}'
-        url = mf['baseUrl'] + ('=dv' if is_video else '=d')
-        try:
-            r = http.get(url, stream=True, timeout=120)
-            r.raise_for_status()
-            tmp = os.path.join(dest, name + '.part')
-            with open(tmp, 'wb') as f:
-                for chunk in r.iter_content(1 << 20):
-                    f.write(chunk)
-            os.replace(tmp, os.path.join(dest, name))
-        except Exception as e:
-            log(f'  failed: {name}: {e}')
-            failed += 1
-            continue
+        used.add(name.lower())
+        todo.append((it, name, mf['baseUrl'] + ('=dv' if is_video else '=d')))
+    todo.sort(key=lambda t: t[0].get('type') == 'VIDEO')  # photos first: they are what the album needs most
+    total, got, lock = len(todo), 0, threading.Lock()
+    log(f'  {total} to download' + (f', {skipped} already here' if skipped else ''))
+    if progress:
+        progress(0, total)
+
+    def one(job):
+        it, name, url = job
+        _fetch(http, url, os.path.join(dest, name))
         if it.get('createTime'):
             save_json(os.path.join(dest, name + '.json'), sidecar(it['createTime'], name))
-        used.add(name.lower())
-        manifest[it['id']] = {'file': name, 'createTime': it.get('createTime'), 'type': it.get('type')}
-        got += 1
-        if got % 25 == 0:
-            save_json(man_path, manifest)
-            log(f'  {got} downloaded…')
+        return it, name
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(one, j): j for j in todo}
+        for fut in concurrent.futures.as_completed(futures):
+            it, name, _ = futures[fut]
+            try:
+                fut.result()
+            except Exception as e:
+                log(f'  failed: {name}: {e}')
+                failed += 1
+                continue
+            with lock:
+                manifest[it['id']] = {'file': name, 'createTime': it.get('createTime'), 'type': it.get('type')}
+                got += 1
+                if got % 25 == 0:
+                    save_json(man_path, manifest)
+            if progress:
+                progress(got, total)
     save_json(man_path, manifest)
     return {'downloaded': got, 'skipped': skipped, 'failed': failed, 'total': len(manifest)}
 

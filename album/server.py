@@ -256,7 +256,8 @@ def gphotos_job(name):
             raise RuntimeError('לא נבחרו תמונות בזמן')
         step('מוריד את התמונות')
         try:
-            st = gphotos.download_all(picker, http, s['id'], os.path.join(book_dir(name), IMPORTS), log=log)
+            st = gphotos.download_all(picker, http, s['id'], os.path.join(book_dir(name), IMPORTS), log=log,
+                                      progress=lambda done, total: JOBS.get(name).update(step=f'מוריד תמונות: {done} מתוך {total}'))
         finally:
             picker.delete(session['id'])
         log(f"downloaded {st['downloaded']}, failed {st['failed']}")

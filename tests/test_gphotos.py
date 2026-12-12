@@ -45,6 +45,10 @@ class FakeHttp:
                  'mediaFile': {'baseUrl': 'https://x/D', 'filename': 'new.mp4',
                                'mediaFileMetadata': {'videoMetadata': {'processingStatus': 'PROCESSING'}}}}]})
         assert url.endswith(('=d', '=dv')), url
+        self.flaky = getattr(self, 'flaky', 0) + 1
+        if self.flaky == 1:  # the first download is refused once, as Google does under load
+            r = Resp(body=b''); r.status_code = 429; r.close = lambda: None
+            return r
         return Resp(body=url.encode())
 
     def delete(self, url):
