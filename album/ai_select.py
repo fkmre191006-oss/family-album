@@ -66,12 +66,19 @@ Never choose an id you did not see on a sheet. Each id once in the whole book (t
 
 def client():
     import anthropic
-    env = os.path.join(os.environ.get('FAMILY_ALBUM_HOME') or os.path.join(os.path.expanduser('~'), '.family-album'), '.env')
-    if not os.environ.get('ANTHROPIC_API_KEY') and os.path.isfile(env):
-        for line in open(env, encoding='utf-8'):
-            k, _, v = line.strip().partition('=')
-            if k == 'ANTHROPIC_API_KEY' and v:
-                os.environ['ANTHROPIC_API_KEY'] = v.strip().strip('"')
+    home = os.environ.get('FAMILY_ALBUM_HOME') or os.path.join(os.path.expanduser('~'), '.family-album')
+    # Notepad likes to save ".env" as ".env.txt", sometimes with a BOM: accept both
+    for env in (os.path.join(home, '.env'), os.path.join(home, '.env.txt')):
+        if os.environ.get('ANTHROPIC_API_KEY') or not os.path.isfile(env):
+            continue
+        for line in open(env, encoding='utf-8-sig', errors='replace'):
+            k, _, v = line.strip().removeprefix('export ').partition('=')
+            v = v.strip().strip('"').strip("'")
+            if k.strip() == 'ANTHROPIC_API_KEY' and v:
+                os.environ['ANTHROPIC_API_KEY'] = v
+    if not os.environ.get('ANTHROPIC_API_KEY'):
+        raise PermissionError('לא נמצא מפתח Claude. צריך קובץ .env בתיקייה ' + home +
+                              ' ובו שורה אחת: ANTHROPIC_API_KEY=המפתח (ואז להפעיל מחדש את start.bat)')
     return anthropic.Anthropic()
 
 
